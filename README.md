@@ -1,4 +1,4 @@
-# framework-plymouth
+# framework-spinner
 
 boot splash where the framework gear melts into the loading spinner
 
