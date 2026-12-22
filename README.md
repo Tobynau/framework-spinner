@@ -13,4 +13,6 @@ made on a framework 13, ubuntu 26.04 (dracut). disk password prompt works too.
 
 `make_frames.py` redraws the frames if you wanna tweak it (needs numpy, pillow, pycairo).
 
-not affiliated with framework, the gear is their logo
+mit license (the gear is framework's logo tho)
+
+framework pls dont sue me
