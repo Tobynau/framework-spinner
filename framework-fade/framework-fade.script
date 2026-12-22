@@ -1,0 +1,214 @@
+# Black -> gear fades in -> gear melts into a spinning arc.
+# When a password is needed the arc closes back up into the gear and the box fades in below;
+# afterwards the gear melts into the arc again. Frames come from make_frames.py.
+
+FPS = 60;
+Plymouth.SetRefreshRate(FPS);
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+# ---------- fading helpers: value v walks to target t, drawn with smoothstep easing
+fun Fader(seconds) { f.v = 0; f.t = 0; f.step = 1 / (seconds * FPS); return f; }
+fun Walk(f) {
+    if (f.v < f.t) f.v = Math.Min(f.v + f.step, f.t);
+    else if (f.v > f.t) f.v = Math.Max(f.v - f.step, f.t);
+    return f.v * f.v * (3 - 2 * f.v);
+}
+
+logo = Fader(1.2);
+dialog = Fader(0.4);
+message = Fader(0.4);
+caps = Fader(0.25);
+scene = Fader(0.5);      # everything; walked to 0 for the final fade-out
+scene.v = 1; scene.t = 1;
+
+# ---------- images
+entry.src = Image("entry.png");
+bullet.src = Image("bullet.png");
+IN = 84; LOOP = 60; OUT = 72;
+for (i = 0; i < IN; i++) intro.src[i] = Image("in-" + i + ".png");
+for (i = 0; i < LOOP; i++) loop.src[i] = Image("spin-" + i + ".png");
+for (i = 0; i < OUT; i++) outro.src[i] = Image("out-" + i + ".png");
+
+logo.sprite = Sprite();
+entry.sprite = Sprite();
+prompt.sprite = Sprite();
+answer.sprite = Sprite();
+message.sprite = Sprite();
+caps.sprite = Sprite();
+
+MAX_BULLETS = 24;
+for (i = 0; i < MAX_BULLETS; i++) {
+    b = Fader(0.12);
+    b.x = 0;
+    b.sprite = Sprite();
+    bullets[i] = b;
+}
+
+prompt.text = "";
+answer.text = "";
+message.text = "";
+state.frame = 0;
+state.phase = "gear";     # gear, in, spin, out
+state.step = 0;
+state.hold = 0;
+state.count = 0;
+state.secret = 1;
+state.w = 0;
+state.h = 0;
+
+fun Label(text, shade) {
+    return Image.Text(text, shade, shade, shade, 1, "Ubuntu " + Math.Int(Math.Max(20 * state.s, 10)), "center");
+}
+fun Centre(sprite, image, y) {
+    sprite.SetImage(image);
+    sprite.SetPosition(Math.Int(state.x + (state.w - image.GetWidth()) / 2), Math.Int(y), 10);
+}
+fun Resize(image) {
+    if (state.s == 1) return image;
+    return image.Scale(Math.Int(image.GetWidth() * state.s), Math.Int(image.GetHeight() * state.s));
+}
+
+fun PlaceTexts() {
+    s = state.s;
+    if (prompt.text != "") Centre(prompt.sprite, Label(prompt.text, 0.85), state.cy - 110 * s);
+    if (message.text != "") Centre(message.sprite, Label(message.text, 0.7), state.h * 0.88);
+    if (answer.text != "") Centre(answer.sprite, Label(answer.text, 1), state.cy - 16 * s);
+    Centre(caps.sprite, Label("Caps Lock is on", 0.7), state.cy + 60 * s);
+}
+
+# Laid out again whenever the screen changes (early framebuffer -> real graphics driver).
+fun Layout() {
+    if (Window.GetWidth() < 1) return;
+    if (Window.GetWidth() == state.w && Window.GetHeight() == state.h) return;
+    state.w = Window.GetWidth();
+    state.h = Window.GetHeight();
+    state.x = Window.GetX();
+    state.s = state.w / 2256;
+    if (state.s > 0.995 && state.s < 1.005) state.s = 1;
+    state.cy = Window.GetY() + state.h * 0.68;
+
+    for (i = 0; i < IN; i++) intro.image[i] = Resize(intro.src[i]);
+    for (i = 0; i < LOOP; i++) loop.image[i] = Resize(loop.src[i]);
+    for (i = 0; i < OUT; i++) outro.image[i] = Resize(outro.src[i]);
+    image = intro.image[0];
+    Centre(logo.sprite, image, Window.GetY() + state.h * 0.45 - image.GetHeight() / 2);
+    image = Resize(entry.src);
+    Centre(entry.sprite, image, state.cy - image.GetHeight() / 2);
+    bullet.image = Resize(bullet.src);
+    for (i = 0; i < MAX_BULLETS; i++) bullets[i].sprite.SetImage(bullet.image);
+    PlaceTexts();
+}
+
+fun DrawBullets(alpha) {
+    pitch = 21 * state.s;
+    size = bullet.image.GetWidth();
+    left = state.x + state.w / 2 - (state.count * pitch) / 2 + (pitch - size) / 2;
+    for (i = 0; i < MAX_BULLETS; i++) {
+        b = bullets[i];
+        b.t = 0;
+        if (i < state.count) b.t = 1;
+        goal = left + i * pitch;
+        if (b.v == 0) b.x = goal;
+        else b.x += (goal - b.x) * 0.25;
+        b.sprite.SetPosition(b.x, Math.Int(state.cy - size / 2), 11);
+        b.sprite.SetOpacity(Walk(b) * alpha);
+    }
+}
+
+# Which frame of the gear/arc to show. Each part ends exactly where the next one begins.
+fun MorphFrame(asking) {
+    if (state.phase == "gear") {
+        if (asking || logo.v < 1 || dialog.v > 0.4) state.hold = 0;
+        else state.hold++;
+        # A short pause as the gear at first; straight on after a password.
+        pause = 0.25 * FPS;
+        if (state.asked) pause = 1;
+        if (state.hold < pause) return intro.image[0];
+        state.phase = "in"; state.step = 0;
+    }
+    n = state.step;
+    state.step++;
+    if (state.phase == "in") {
+        if (state.step == IN) { state.phase = "spin"; state.step = 0; }
+        return intro.image[n];
+    }
+    if (state.phase == "spin") {
+        if (n > 0 || !asking) {
+            if (state.step == LOOP) state.step = 0;
+            return loop.image[n];
+        }
+        state.phase = "out"; state.step = 1;
+    }
+    if (state.step == OUT) { state.phase = "gear"; state.hold = 0; }
+    return outro.image[n];
+}
+
+fun Refresh() {
+    Layout();
+    if (state.w < 1) return;
+    state.frame++;
+
+    if (state.frame > 0.3 * FPS) logo.t = 1;
+    asking = state.asking;
+    dialog.t = 0;
+    if (asking && logo.v > 0.7) dialog.t = 1;
+    caps.t = 0;
+    if (asking && Plymouth.GetCapslockState()) caps.t = 1;
+
+    all = Walk(scene);
+    logo.sprite.SetImage(MorphFrame(asking));
+    logo.sprite.SetOpacity(Walk(logo) * all);
+
+    d = Walk(dialog) * all;
+    entry.sprite.SetOpacity(d);
+    prompt.sprite.SetOpacity(d);
+    answer.sprite.SetOpacity(d * (1 - state.secret));
+    caps.sprite.SetOpacity(Walk(caps) * d);
+    DrawBullets(d);
+    message.sprite.SetOpacity(Walk(message) * all);
+}
+Plymouth.SetRefreshFunction(Refresh);
+
+# ---------- prompts
+fun Ask(text, secret) {
+    state.asking = 1;
+    state.asked = 1;
+    state.secret = secret;
+    if (text != prompt.text) { prompt.text = text; if (state.w > 0) PlaceTexts(); }
+}
+fun OnPassword(text, count) {
+    Ask(text, 1);
+    state.count = Math.Min(count, MAX_BULLETS);
+}
+fun OnQuestion(text, typed) {
+    Ask(text, 0);
+    state.count = 0;
+    answer.text = typed;
+    if (typed == "") answer.sprite.SetImage(Label(" ", 1));
+    else if (state.w > 0) PlaceTexts();
+}
+fun OnNormal() { state.asking = 0; }
+Plymouth.SetDisplayPasswordFunction(OnPassword);
+Plymouth.SetDisplayQuestionFunction(OnQuestion);
+Plymouth.SetDisplayNormalFunction(OnNormal);
+
+# ---------- messages (disk checks, updates)
+fun OnMessage(text) {
+    if (text == "") { message.t = 0; return; }
+    message.text = text;
+    message.t = 1;
+    if (state.w > 0) PlaceTexts();
+}
+fun OnHideMessage(text) { if (text == message.text) message.t = 0; }
+Plymouth.SetDisplayMessageFunction(OnMessage);
+Plymouth.SetHideMessageFunction(OnHideMessage);
+
+fun OnSystemUpdate(percent) {
+    OnMessage("Installing updates... " + percent + "%\nDo not turn off your computer");
+}
+Plymouth.SetSystemUpdateFunction(OnSystemUpdate);
+
+# "plymouth update --status=framework-fade-out" fades everything to black.
+fun OnStatus(status) { if (status == "framework-fade-out") scene.t = 0; }
+Plymouth.SetUpdateStatusFunction(OnStatus);

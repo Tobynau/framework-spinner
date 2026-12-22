@@ -1,0 +1,10 @@
+[Plymouth Theme]
+Name=Framework Fade
+Description=Black, then the Framework logo fades in with a single-arc spinner
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/framework-fade
+ScriptFile=/usr/share/plymouth/themes/framework-fade/framework-fade.script
+MonospaceFont=Ubuntu 20
+Font=Ubuntu 20
